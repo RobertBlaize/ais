@@ -4,23 +4,18 @@ import psycopg # for connecting to PostgreSQL databases
 from psycopg import sql # for safely constructing SQL queries with identifiers and literals
 import ais.assets as assets # for accessing the list of instruments and their details defined in src/ais/assets.py
 
-# This function checks if the "instruments" table exists, and if not, creates it and populates it with the data from src/ais/assets.py
-def create_instruments_table_if_missing(
-    db_user="postgres",
-    db_password="1999",
-    db_host="localhost",
-    db_port=5433,
-    db_name="ais",
-    table_name="instruments",
-):
-    conn_string = (
-        f"dbname={db_name} "
-        f"user={db_user} "
-        f"password={db_password} "
-        f"host={db_host} "
-        f"port={db_port}"
+# This function returns a new connection to the PostgreSQL database using the psycopg library.
+def get_connection():
+    return psycopg.connect(
+        dbname="ais",
+        user="postgres",
+        password="1999",
+        host="localhost",
+        port=5433
     )
 
+# This function checks if the "instruments" table exists, and if not, creates it and populates it with the data from src/ais/assets.py
+def create_instruments_table_if_missing(table_name="instruments"):
     rows = [
         (
             ticker,
@@ -35,7 +30,7 @@ def create_instruments_table_if_missing(
 
     table_identifier = sql.Identifier(table_name)
 
-    with psycopg.connect(conn_string) as conn:
+    with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
@@ -84,24 +79,11 @@ def create_instruments_table_if_missing(
             )
             return True
 
-# This function checks if the "daily_bars" table exists, and if not, creates it with the appropriate schema. It returns True if the table was created, and False if it already existed.       
-def create_daily_bars_table_if_missing(
-    db_user="postgres",
-    db_password="1999",
-    db_host="localhost",
-    db_port=5433,
-    db_name="ais",
-    table_name="daily_bars",
-):
-    conn_string = (
-        f"dbname={db_name} "
-        f"user={db_user} "
-        f"password={db_password} "
-        f"host={db_host} "
-        f"port={db_port}"
-    )
+# This function checks if the "daily_bars" table exists, and if not, creates it with the appropriate schema.
+# It returns True if the table was created, and False if it already existed.       
+def create_daily_bars_table_if_missing(table_name="daily_bars"):
 
-    with psycopg.connect(conn_string) as conn:
+    with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
@@ -139,43 +121,13 @@ def create_daily_bars_table_if_missing(
                 ).format(sql.Identifier(table_name))
             )
 
-            return True
-        
+            return True      
 
-    conn_string = (
-        f"dbname={db_name} "
-        f"user={db_user} "
-        f"password={db_password} "
-        f"host={db_host} "
-        f"port={db_port}"
-    )
-
-    query = sql.SQL("SELECT MAX(bar_date) FROM {}").format(sql.Identifier(table_name))
-
-    with psycopg.connect(conn_string) as conn:
-        with conn.cursor() as cur:
-            cur.execute(query)
-            result = cur.fetchone()
-            last_date = result[0] if result else None
-            return last_date
-
-# This function should synchronize the instruments in the database with the assets defined in src/ais/assets.py. It should add new instruments, update existing ones, and remove any that are no longer in the assets.py file. It should also delete any price data for removed instruments from the daily_bars table. For now, it just prints the number of instruments that would be synced.
-def sync_instruments_with_assets(
-    db_user="postgres",
-    db_password="1999",
-    db_host="localhost",
-    db_port=5433,
-    db_name="ais",
-    table_name="instruments",
-):
-    conn_string = (
-        f"dbname={db_name} "
-        f"user={db_user} "
-        f"password={db_password} "
-        f"host={db_host} "
-        f"port={db_port}"
-    )
-
+# This function should synchronize the instruments in the database with the assets defined in src/ais/assets.py. 
+# It should add new instruments, update existing ones, and remove any that are no longer in the assets.py file. 
+# It should also delete any price data for removed instruments from the daily_bars table. 
+# For now, it just prints the number of instruments that would be synced.
+def sync_instruments_with_assets(table_name="instruments"):
     rows = [
         (
             ticker,
@@ -190,7 +142,7 @@ def sync_instruments_with_assets(
 
     current_tickers = [row[0] for row in rows]
 
-    with psycopg.connect(conn_string) as conn:
+    with get_connection() as conn:
         with conn.cursor() as cur:
             # Add or update current assets
             cur.executemany(
@@ -237,60 +189,9 @@ def sync_instruments_with_assets(
 
     return len(rows)
 
-# This function should return the latest date for a given ticker in the daily_bars table. It should return None if there is no data for that ticker. For now, it just returns None.
-def get_latest_date_for_ticker(
-    ticker,
-    db_user="postgres",
-    db_password="1999",
-    db_host="localhost",
-    db_port=5433,
-    db_name="ais",
-    table_name="daily_bars",
-):
-    conn_string = (
-        f"dbname={db_name} "
-        f"user={db_user} "
-        f"password={db_password} "
-        f"host={db_host} "
-        f"port={db_port}"
-    )
-
-    query = sql.SQL(
-        """
-        SELECT MAX(bar_date)
-        FROM {}
-        WHERE ticker = %s
-        """
-    ).format(sql.Identifier(table_name))
-
-    with psycopg.connect(conn_string) as conn:
-        with conn.cursor() as cur:
-            cur.execute(query, (ticker,))
-            result = cur.fetchone()
-
-            if result is None:
-                return None
-
-            return result[0]
-
 # This function returns the latest available bar_date for every ticker in daily_bars.
 # It avoids opening a new database connection for each ticker during updates.
-def get_latest_dates_by_ticker(
-    db_user="postgres",
-    db_password="1999",
-    db_host="localhost",
-    db_port=5433,
-    db_name="ais",
-    table_name="daily_bars",
-):
-    conn_string = (
-        f"dbname={db_name} "
-        f"user={db_user} "
-        f"password={db_password} "
-        f"host={db_host} "
-        f"port={db_port}"
-    )
-
+def get_latest_dates_by_ticker(table_name="daily_bars"):
     query = sql.SQL(
         """
         SELECT ticker, MAX(bar_date)
@@ -299,42 +200,21 @@ def get_latest_dates_by_ticker(
         """
     ).format(sql.Identifier(table_name))
 
-    with psycopg.connect(conn_string) as conn:
+    with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(query)
             results = cur.fetchall()
 
     return {ticker: latest_date for ticker, latest_date in results}
 
-# This function should return the latest date for a given ticker in the daily_bars table. It should return None if there is no data for that ticker. For now, it just returns None.
-def download_and_update_daily_bars(
-    db_user="postgres",
-    db_password="1999",
-    db_host="localhost",
-    db_port=5433,
-    db_name="ais",
-    table_name="daily_bars",
-):
-    conn_string = (
-        f"dbname={db_name} "
-        f"user={db_user} "
-        f"password={db_password} "
-        f"host={db_host} "
-        f"port={db_port}"
-    )
-
+# This function should return the latest date for a given ticker in the daily_bars table. 
+# It should return None if there is no data for that ticker. For now, it just returns None.
+def download_and_update_daily_bars(table_name="daily_bars"):
     today = date.today()
 
     rows_to_insert = []
 
-    latest_dates_by_ticker = get_latest_dates_by_ticker(
-        db_user=db_user,
-        db_password=db_password,
-        db_host=db_host,
-        db_port=db_port,
-        db_name=db_name,
-        table_name=table_name,
-    )
+    latest_dates_by_ticker = get_latest_dates_by_ticker(table_name=table_name)
 
     for group_name, instruments in assets.ETF_GROUPS.items():
         for ticker, category, description in instruments:
@@ -391,7 +271,7 @@ def download_and_update_daily_bars(
         print("No new bars to insert.")
         return 0
 
-    with psycopg.connect(conn_string) as conn:
+    with get_connection() as conn:
         with conn.cursor() as cur:
             cur.executemany(
                 sql.SQL(
@@ -422,10 +302,25 @@ def download_and_update_daily_bars(
 
     return len(rows_to_insert)
 
-if __name__ == "__main__":
+# This function runs the entire database update process: it ensures the necessary tables exist, 
+# synchronizes the instruments with the assets.py file, and downloads/updates the daily bars for all instruments.
+def run_database_update():
     create_instruments_table_if_missing()
     create_daily_bars_table_if_missing()
+    sync_instruments_with_assets()
+    download_and_update_daily_bars()
+
+if __name__ == "__main__":
+    if create_instruments_table_if_missing(): # returns True if the table was created, False if it already existed
+        print("Created instruments table and populated it with data from assets.py.")
+    else:
+        print("Instruments table already exists. No changes made to it.")
     
+    if create_daily_bars_table_if_missing(): # returns True if the table was created, False if it already existed
+        print("Created daily_bars table.")
+    else:
+        print("Daily_bars table already exists. No changes made to it.")
+        
     synced_count = sync_instruments_with_assets()
     print(f"Synced {synced_count} instruments with assets.py.")
     
