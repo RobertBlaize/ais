@@ -2,7 +2,7 @@ from datetime import date, timedelta # for working with dates
 import yfinance as yf # for downloading financial data from Yahoo Finance
 import psycopg # for connecting to PostgreSQL databases
 from psycopg import sql # for safely constructing SQL queries with identifiers and literals
-import ais.assets as assets # for accessing the list of instruments and their details defined in src/ais/assets.py
+import ais.input.assets as assets # for accessing the list of instruments and their details defined in src/ais/input/assets.py
 
 # This function returns a new connection to the PostgreSQL database using the psycopg library.
 def get_connection():
@@ -14,7 +14,7 @@ def get_connection():
         port=5433
     )
 
-# This function checks if the "instruments" table exists, and if not, creates it and populates it with the data from src/ais/assets.py
+# This function checks if the "instruments" table exists, and if not, creates it and populates it with the data from src/ais/input/assets.py
 def create_instruments_table_if_missing(table_name="instruments"):
     rows = [
         (
@@ -123,7 +123,7 @@ def create_daily_bars_table_if_missing(table_name="daily_bars"):
 
             return True      
 
-# This function should synchronize the instruments in the database with the assets defined in src/ais/assets.py. 
+# This function should synchronize the instruments in the database with the assets defined in src/ais/input/assets.py. 
 # It should add new instruments, update existing ones, and remove any that are no longer in the assets.py file. 
 # It should also delete any price data for removed instruments from the daily_bars table. 
 # For now, it just prints the number of instruments that would be synced.
