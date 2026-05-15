@@ -1,0 +1,2 @@
+"""Desktop frontend for AIS."""
+

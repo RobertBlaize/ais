@@ -1,0 +1,2 @@
+"""Forecast desktop feature."""
+

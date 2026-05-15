@@ -14,6 +14,7 @@ from ais.signals.volatility import compute_volatility_regime
 def generate_signal_package(
     prices: pd.DataFrame,
     macro_data: pd.DataFrame | None = None,
+    include_ml: bool = True,
 ) -> dict[str, pd.DataFrame]:
     data = validate_prices(prices)
     signals: dict[str, pd.DataFrame] = {}
@@ -24,8 +25,9 @@ def generate_signal_package(
     signals["macro_sensitivity"] = compute_macro_sensitivity(data, macro_data)
     signals["volatility_regime"] = compute_volatility_regime(data)
 
-    base_for_ml = signals.copy()
-    signals["ml_refinement"] = ml_refinement(data, base_for_ml)
+    if include_ml:
+        base_for_ml = signals.copy()
+        signals["ml_refinement"] = ml_refinement(data, base_for_ml)
 
     component_list = list(signals.values())
     if not component_list:

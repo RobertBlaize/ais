@@ -5,7 +5,9 @@ import pandas as pd
 
 from ais.signals.evaluation import (
     SignalEvaluationConfig,
+    WalkForwardMLConfig,
     build_directional_predictions,
+    build_walk_forward_directional_predictions,
     evaluate_directional_predictions,
     evaluate_signal_package,
     summarize_evaluation,
@@ -73,6 +75,38 @@ class SignalEvaluationTest(unittest.TestCase):
         self.assertIn("actual_direction", predictions.columns)
         self.assertTrue(predictions["correct"].all())
         self.assertEqual(float(metrics["accuracy"].mean()), 1.0)
+
+    def test_builds_walk_forward_ml_prediction_rows(self):
+        index = pd.bdate_range("2024-01-01", periods=80)
+        prices = pd.DataFrame(
+            {
+                "SPY": np.linspace(100.0, 120.0, len(index))
+                + np.sin(np.arange(len(index))),
+            },
+            index=index,
+        )
+        signal = pd.DataFrame(
+            {"SPY": np.sin(np.arange(len(index)) / 6.0)},
+            index=index,
+        )
+        signals = {"simple": signal}
+
+        predictions = build_walk_forward_directional_predictions(
+            prices,
+            signals,
+            SignalEvaluationConfig(horizon_weeks=1, signal_threshold=0.0),
+            WalkForwardMLConfig(
+                min_train_observations=12,
+                train_window_days=30,
+                refit_every_days=5,
+                n_estimators=5,
+                min_samples_leaf=1,
+            ),
+        )
+
+        self.assertIn("ml_refinement", set(predictions["signal"]))
+        self.assertIn("composite", set(predictions["signal"]))
+        self.assertFalse(predictions.empty)
 
 
 if __name__ == "__main__":

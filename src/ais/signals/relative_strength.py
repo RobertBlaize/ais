@@ -19,7 +19,7 @@ def compute_relative_strength(
 ) -> pd.DataFrame:
     data = validate_prices(prices)
     horizon = max(1, lookback_weeks * TRADING_DAYS_PER_WEEK)
-    trailing_returns = data.pct_change(periods=horizon)
+    trailing_returns = data.pct_change(periods=horizon, fill_method=None)
 
     strength = trailing_returns.rank(axis=1, pct=True)
     strength = strength.rolling(TRADING_DAYS_PER_WEEK, min_periods=1).mean()

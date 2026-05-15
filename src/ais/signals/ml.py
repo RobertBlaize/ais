@@ -23,7 +23,7 @@ def ml_refinement(
 
     data = validate_prices(prices)
     horizon = max(1, horizon_weeks * TRADING_DAYS_PER_WEEK)
-    future_returns = data.pct_change(periods=horizon).shift(-horizon)
+    future_returns = data.pct_change(periods=horizon, fill_method=None).shift(-horizon)
 
     stacked_features = pd.concat(feature_map, axis=1)
     stacked_features = stacked_features.reindex(data.index).ffill()

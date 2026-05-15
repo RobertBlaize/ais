@@ -6,14 +6,25 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from sklearn.ensemble import RandomForestRegressor
 
-from ais.signals.utils import TRADING_DAYS_PER_WEEK, validate_prices
+from ais.signals.utils import TRADING_DAYS_PER_WEEK, normalize_signal, validate_prices
 
 
 @dataclass(frozen=True)
 class SignalEvaluationConfig:
     horizon_weeks: int = 4
     signal_threshold: float = 0.25
+
+
+@dataclass(frozen=True)
+class WalkForwardMLConfig:
+    min_train_observations: int = 252
+    train_window_days: int = 756
+    refit_every_days: int = 60
+    n_estimators: int = 80
+    min_samples_leaf: int = 5
+    random_state: int = 42
 
 
 def build_directional_predictions(
@@ -30,7 +41,7 @@ def build_directional_predictions(
     data = validate_prices(prices)
     horizon = cfg.horizon_weeks * TRADING_DAYS_PER_WEEK
     future_prices = data.shift(-horizon)
-    future_returns = data.pct_change(periods=horizon).shift(-horizon)
+    future_returns = data.pct_change(periods=horizon, fill_method=None).shift(-horizon)
 
     rows: list[dict[str, Any]] = []
     for signal_name, signal_values in signals.items():
@@ -72,6 +83,109 @@ def build_directional_predictions(
     return pd.DataFrame(rows)
 
 
+def build_walk_forward_signal_package(
+    prices: pd.DataFrame,
+    signals: dict[str, pd.DataFrame],
+    config: SignalEvaluationConfig | None = None,
+    ml_config: WalkForwardMLConfig | None = None,
+) -> dict[str, pd.DataFrame]:
+    components = {
+        name: values
+        for name, values in signals.items()
+        if name not in {"composite", "ml_refinement"}
+    }
+    if not components:
+        raise ValueError("at least one non-composite signal is required")
+
+    refined = walk_forward_ml_refinement(prices, components, config, ml_config)
+    package = {**components, "ml_refinement": refined}
+
+    component_values = list(package.values())
+    composite = component_values[0].copy()
+    for component in component_values[1:]:
+        composite = composite.add(component, fill_value=0.0)
+    composite /= len(component_values)
+    package["composite"] = normalize_signal(composite)
+    return package
+
+
+def build_walk_forward_directional_predictions(
+    prices: pd.DataFrame,
+    signals: dict[str, pd.DataFrame],
+    config: SignalEvaluationConfig | None = None,
+    ml_config: WalkForwardMLConfig | None = None,
+) -> pd.DataFrame:
+    package = build_walk_forward_signal_package(prices, signals, config, ml_config)
+    return build_directional_predictions(prices, package, config)
+
+
+def walk_forward_ml_refinement(
+    prices: pd.DataFrame,
+    feature_map: dict[str, pd.DataFrame],
+    config: SignalEvaluationConfig | None = None,
+    ml_config: WalkForwardMLConfig | None = None,
+) -> pd.DataFrame:
+    cfg = config or SignalEvaluationConfig()
+    ml_cfg = ml_config or WalkForwardMLConfig()
+    _validate_walk_forward_config(cfg, ml_cfg)
+
+    data = validate_prices(prices)
+    horizon = cfg.horizon_weeks * TRADING_DAYS_PER_WEEK
+    future_returns = data.pct_change(periods=horizon, fill_method=None).shift(-horizon)
+
+    stacked_features = pd.concat(feature_map, axis=1)
+    stacked_features = stacked_features.reindex(data.index).ffill()
+    stacked_features = stacked_features.replace([np.inf, -np.inf], np.nan)
+
+    raw_predictions = pd.DataFrame(np.nan, index=data.index, columns=data.columns)
+    for ticker in data.columns:
+        try:
+            x_full = stacked_features.xs(ticker, axis=1, level=1)
+        except KeyError:
+            continue
+
+        x_full = x_full.reindex(data.index).astype(float)
+        target = future_returns[ticker].astype(float)
+        position = horizon
+        prediction_end = max(horizon, len(data) - horizon)
+        while position < prediction_end:
+            block_end = min(position + ml_cfg.refit_every_days, prediction_end)
+            train_end_position = position - horizon
+            train_start_position = _train_start_position(train_end_position, ml_cfg)
+            training = _training_frame(
+                x_full.iloc[train_start_position : train_end_position + 1],
+                target.iloc[train_start_position : train_end_position + 1],
+            )
+            if len(training) < ml_cfg.min_train_observations:
+                position = block_end
+                continue
+
+            model = RandomForestRegressor(
+                n_estimators=ml_cfg.n_estimators,
+                min_samples_leaf=ml_cfg.min_samples_leaf,
+                random_state=ml_cfg.random_state,
+                n_jobs=-1,
+            )
+            model.fit(
+                training.drop(columns=["target"]).values,
+                training["target"].values,
+            )
+
+            block_features = x_full.iloc[position:block_end].replace(
+                [np.inf, -np.inf],
+                np.nan,
+            ).dropna()
+            if not block_features.empty:
+                raw_predictions.loc[block_features.index, ticker] = model.predict(
+                    block_features.values
+                )
+            position = block_end
+
+    scale = raw_predictions.abs().rolling(horizon, min_periods=1).median()
+    refined = raw_predictions.divide(scale.replace(0.0, np.nan)).clip(-1.0, 1.0)
+    return refined.fillna(0.0)
+
+
 def evaluate_signal_package(
     prices: pd.DataFrame,
     signals: dict[str, pd.DataFrame],
@@ -85,7 +199,7 @@ def evaluate_signal_package(
 
     data = validate_prices(prices)
     horizon = cfg.horizon_weeks * TRADING_DAYS_PER_WEEK
-    future_returns = data.pct_change(periods=horizon).shift(-horizon)
+    future_returns = data.pct_change(periods=horizon, fill_method=None).shift(-horizon)
 
     rows: list[dict[str, Any]] = []
     for signal_name, signal_values in signals.items():
@@ -245,3 +359,38 @@ def _mean_or_nan(values: pd.Series) -> float:
     if values.empty:
         return math.nan
     return float(values.mean())
+
+
+def _validate_walk_forward_config(
+    config: SignalEvaluationConfig,
+    ml_config: WalkForwardMLConfig,
+) -> None:
+    if config.horizon_weeks <= 0:
+        raise ValueError("horizon_weeks must be positive")
+    if config.signal_threshold < 0:
+        raise ValueError("signal_threshold cannot be negative")
+    if ml_config.min_train_observations <= 0:
+        raise ValueError("min_train_observations must be positive")
+    if ml_config.train_window_days < 0:
+        raise ValueError("train_window_days cannot be negative")
+    if ml_config.refit_every_days <= 0:
+        raise ValueError("refit_every_days must be positive")
+    if ml_config.n_estimators <= 0:
+        raise ValueError("n_estimators must be positive")
+    if ml_config.min_samples_leaf <= 0:
+        raise ValueError("min_samples_leaf must be positive")
+
+
+def _train_start_position(
+    train_end_position: int,
+    ml_config: WalkForwardMLConfig,
+) -> int:
+    if ml_config.train_window_days == 0:
+        return 0
+    return max(0, train_end_position - ml_config.train_window_days + 1)
+
+
+def _training_frame(features: pd.DataFrame, target: pd.Series) -> pd.DataFrame:
+    training = features.copy()
+    training["target"] = target
+    return training.replace([np.inf, -np.inf], np.nan).dropna()

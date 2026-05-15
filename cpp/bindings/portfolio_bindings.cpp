@@ -1,3 +1,4 @@
+#include "ais/backtest/BacktestEngine.hpp"
 #include "ais/portfolio/Optimizer.hpp"
 
 #include <pybind11/pybind11.h>
@@ -49,6 +50,50 @@ ais::portfolio::OptimizerInput make_input(
 
 PYBIND11_MODULE(_ais_native, module) {
     module.doc() = "AIS native C++ extensions";
+
+    py::class_<ais::backtest::BacktestResult>(module, "NativeBacktestResult")
+        .def_readonly("dates", &ais::backtest::BacktestResult::dates)
+        .def_readonly("equity_curve", &ais::backtest::BacktestResult::equity_curve)
+        .def_readonly("period_returns", &ais::backtest::BacktestResult::period_returns)
+        .def_readonly("turnover", &ais::backtest::BacktestResult::turnover)
+        .def_readonly("transaction_costs", &ais::backtest::BacktestResult::transaction_costs)
+        .def_readonly("final_weights", &ais::backtest::BacktestResult::final_weights)
+        .def_readonly("total_return", &ais::backtest::BacktestResult::total_return)
+        .def_readonly("annualized_return", &ais::backtest::BacktestResult::annualized_return)
+        .def_readonly("annualized_volatility", &ais::backtest::BacktestResult::annualized_volatility)
+        .def_readonly("max_drawdown", &ais::backtest::BacktestResult::max_drawdown)
+        .def_readonly("total_turnover", &ais::backtest::BacktestResult::total_turnover)
+        .def_readonly("total_transaction_costs", &ais::backtest::BacktestResult::total_transaction_costs)
+        .def_readonly("success", &ais::backtest::BacktestResult::success)
+        .def_readonly("message", &ais::backtest::BacktestResult::message);
+
+    module.def(
+        "run_backtest",
+        [](const std::vector<std::string>& assets,
+           const std::vector<std::string>& dates,
+           const std::vector<std::vector<double>>& prices,
+           const std::vector<std::vector<double>>& target_weights,
+           const std::vector<bool>& rebalance_flags,
+           double initial_capital,
+           double transaction_cost_bps) {
+            ais::backtest::BacktestInput input;
+            input.assets = assets;
+            input.dates = dates;
+            input.prices = prices;
+            input.target_weights = target_weights;
+            input.rebalance_flags = rebalance_flags;
+            input.initial_capital = initial_capital;
+            input.transaction_cost_bps = transaction_cost_bps;
+            return ais::backtest::run_backtest(input);
+        },
+        py::arg("assets"),
+        py::arg("dates"),
+        py::arg("prices"),
+        py::arg("target_weights"),
+        py::arg("rebalance_flags"),
+        py::arg("initial_capital"),
+        py::arg("transaction_cost_bps")
+    );
 
     py::class_<ais::portfolio::OptimizerResult>(module, "NativeOptimizerResult")
         .def_readonly("assets", &ais::portfolio::OptimizerResult::assets)

@@ -1,7 +1,6 @@
 # This module provides utility functions for signal processing in the AIS 
 # project. It includes functions for validating price data, normalizing 
-# signals, calculating rolling slopes, and building macroeconomic proxies 
-# from price data.
+# signals, and calculating rolling slopes.
 
 from __future__ import annotations
 
@@ -50,16 +49,3 @@ def rolling_slope(values: np.ndarray) -> float:
         return 0.0
     return float(np.sum(x * y) / denom)
 
-
-def build_macro_proxies(prices: pd.DataFrame) -> pd.DataFrame:
-    returns = prices.pct_change().fillna(0.0)
-    proxy = pd.DataFrame(index=returns.index)
-    proxy["growth_proxy"] = returns.mean(axis=1)
-    proxy["inflation_proxy"] = (
-        returns.rolling(TRADING_DAYS_PER_WEEK).std().mean(axis=1).bfill()
-    )
-    proxy["policy_proxy"] = (
-        returns.rolling(TRADING_DAYS_PER_WEEK * 4).mean().mean(axis=1).bfill()
-    )
-    proxy["stress_proxy"] = returns.quantile(0.2, axis=1)
-    return proxy.fillna(0.0)

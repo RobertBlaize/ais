@@ -10,14 +10,28 @@ requires-python = ">=3.10"
 dependencies = [
     "numpy>=2.0.0",
     "pandas>=2.0.0",
+    "pybind11>=2.12",
     "psycopg>=3.3.3",
     "scikit-learn>=1.4.0",
     "yfinance>=1.3.0",
 ]
 
+[dependency-groups]
+dev = [
+    "pytest>=9.0.3",
+]
+desktop = [
+    "pyqtgraph>=0.13.7",
+    "pyside6>=6.8.0",
+]
+
 [project.scripts]
 ais = "ais.main:main"
+ais-backtest = "ais.backtest.cli:main"
+ais-build-features = "ais.input.build_features:main"
+ais-desktop = "ais.desktop.app:main"
 ais-opt = "ais.portfolio:main"
+ais-update-macro = "ais.input.update_macro:main"
 
 [tool.scikit-build]
 wheel.packages = ["src/ais"]

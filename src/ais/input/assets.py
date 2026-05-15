@@ -65,6 +65,25 @@ ETF_GROUPS = {
 # Underlyings whose option chains we may want for Greek-aware hedging.
 OPTION_UNDERLYINGS = ["SPY", "XLK", "XLF", "XLE", "XLV", "XLY"]
 
+
+RISK_FREE_TICKERS = tuple(ticker for ticker, _, _ in ETF_GROUPS["risk_free"])
+INDICATOR_TICKERS = ("^VIX",)
+FUTURES_PROXY_TICKERS = tuple(ticker for ticker, _, _ in ETF_GROUPS["futures_hedges"])
+TRADABLE_ETF_GROUPS = ("bonds", "sectors", "market_index")
+TRADABLE_ETF_TICKERS = tuple(
+    ticker
+    for group_name in TRADABLE_ETF_GROUPS
+    for ticker, _, _ in ETF_GROUPS[group_name]
+)
+
+
+def tickers_for_universe(universe: str) -> list[str] | None:
+    if universe == "all":
+        return None
+    if universe == "tradable-etfs":
+        return list(TRADABLE_ETF_TICKERS)
+    raise ValueError(f"unknown universe: {universe}")
+
 if __name__ == "__main__":
     for group_name, etfs in ETF_GROUPS.items():
         print(f"\n{group_name.upper()}:")

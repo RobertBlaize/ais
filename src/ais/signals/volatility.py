@@ -25,7 +25,7 @@ def compute_volatility_regime(
     long_weeks: int = 26,
 ) -> pd.DataFrame:
     data = validate_prices(prices)
-    returns = data.pct_change()
+    returns = data.pct_change(fill_method=None)
     short_window = max(2, short_weeks * TRADING_DAYS_PER_WEEK)
     long_window = max(short_window + 1, long_weeks * TRADING_DAYS_PER_WEEK)
 

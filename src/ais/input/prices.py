@@ -6,6 +6,15 @@ from psycopg import sql
 from ais.input.update_database import get_connection
 
 
+def load_price_tickers_from_database(table_name: str = "daily_bars") -> list[str]:
+    query = sql.SQL("SELECT DISTINCT ticker FROM {} ORDER BY ticker").format(
+        sql.Identifier(table_name)
+    )
+    with get_connection() as conn:
+        rows = conn.execute(query).fetchall()
+    return [str(row[0]) for row in rows]
+
+
 def load_prices_from_database(
     tickers: list[str] | None = None,
     start: str | None = None,

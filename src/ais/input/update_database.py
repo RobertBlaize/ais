@@ -309,6 +309,9 @@ def run_database_update():
     create_daily_bars_table_if_missing()
     sync_instruments_with_assets()
     download_and_update_daily_bars()
+    from ais.input.macro import refresh_macro_data
+
+    refresh_macro_data()
 
 if __name__ == "__main__":
     if create_instruments_table_if_missing(): # returns True if the table was created, False if it already existed
@@ -326,3 +329,9 @@ if __name__ == "__main__":
     
     updated_bars_count = download_and_update_daily_bars()
     print(f"Inserted/updated {updated_bars_count} daily bars.")
+
+    from ais.input.macro import refresh_macro_data
+
+    macro_result = refresh_macro_data()
+    print(f"Inserted/updated {macro_result.observation_rows} macro observations.")
+    print(f"Inserted/updated {macro_result.feature_rows} macro feature rows.")
