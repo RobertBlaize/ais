@@ -470,6 +470,105 @@ AIS implements a complete signal-driven portfolio research workflow. It ingests 
 
 The program is not a finished trading platform, but it is a solid financial engineering project. It demonstrates the major components required for systematic portfolio research: data preparation, signal construction, forecast calibration, constrained optimization, backtest simulation, diagnostics, and user-facing workflow design.
 
+## Appendix A: Code and Reproducibility
+
+The complete AIS source code is organized as a Python package with native C++ extensions. The paper describes the methodology and system behavior, while the full source folder provides the complete implementation. The main implementation files are:
+
+- `src/ais/input/feature_store.py`: builds and stores daily returns, weekly returns, signal values, composite signals, and forecast-training rows.
+- `src/ais/signals/package.py`: combines momentum, trend, relative-strength, macro, volatility, and machine-learning signals.
+- `src/ais/portfolio/forecast.py`: calibrates weekly expected returns from composite signals.
+- `src/ais/portfolio/pipeline.py`: connects forecasts, covariance estimates, risk-free-rate estimates, and optimization.
+- `cpp/src/portfolio/Optimizer.cpp`: implements the robust long/short optimizer.
+- `cpp/src/backtest/BacktestEngine.cpp`: implements the native backtest engine.
+- `src/ais/desktop`: implements the PySide6 desktop interface.
+
+The project can be tested and run with:
+
+```bash
+uv run pytest
+uv run ais-build-features --start 2020-01-01
+uv run ais-backtest --start 2020-06-01
+uv run --group desktop ais-desktop
+```
+
+The following two excerpts show representative parts of the implementation. The first excerpt shows how AIS builds reusable feature-store frames from price and macro data instead of recalculating every feature at each backtest run.
+
+```python
+def build_feature_store_frames(
+    prices: pd.DataFrame,
+    macro_data: pd.DataFrame | None = None,
+    include_ml: bool = False,
+    feature_version: str = FEATURE_VERSION,
+) -> FeatureStoreFrames:
+    data = validate_prices(prices)
+    daily_returns = data.pct_change(fill_method=None).dropna(how="all")
+    weekly_returns, entry_dates, exit_dates = compute_weekly_returns(data)
+    active_weekly_returns = weekly_returns.sub(
+        weekly_returns.median(axis=1),
+        axis=0,
+    )
+
+    signals = generate_signal_package(
+        data,
+        macro_data=macro_data,
+        include_ml=include_ml,
+    )
+    signal_values = _signals_to_rows(
+        {name: frame for name, frame in signals.items() if name != "composite"},
+        include_ml=include_ml,
+        feature_version=feature_version,
+    )
+    composite_signals = _composite_to_rows(
+        signals["composite"],
+        include_ml=include_ml,
+        feature_version=feature_version,
+    )
+    forecast_training_rows = _forecast_training_to_rows(
+        signals["composite"],
+        weekly_returns,
+        active_weekly_returns,
+        include_ml=include_ml,
+        feature_version=feature_version,
+    )
+```
+
+The second excerpt shows the C++ robust portfolio objective used by the optimizer. It rewards expected return and penalizes portfolio variance, forecast uncertainty, and concentration.
+
+```cpp
+double robust_penalty(
+    const std::vector<double>& weights,
+    const std::vector<double>& uncertainty
+) {
+    double penalty = 0.0;
+    for (std::size_t i = 0; i < weights.size(); ++i) {
+        const double exposure = weights[i] * uncertainty[i];
+        penalty += exposure * exposure;
+    }
+    return penalty;
+}
+
+double concentration_penalty(const std::vector<double>& weights) {
+    return dot(weights, weights);
+}
+
+double objective_value(
+    const OptimizerInput& input,
+    const std::vector<double>& weights
+) {
+    const auto covariance_times_weights =
+        matrix_vector_product(input.covariance_matrix, weights);
+    const double expected_return = dot(weights, input.expected_returns);
+    const double variance = dot(weights, covariance_times_weights);
+
+    return expected_return
+        - input.config.risk_aversion * variance
+        - input.config.uncertainty_aversion
+            * robust_penalty(weights, input.uncertainty)
+        - input.config.l2_regularization
+            * concentration_penalty(weights);
+}
+```
+
 ## AI Usage Disclosure
 
 Artificial intelligence tools were used to assist with drafting, editing, formatting, and organizing this written report. The project concept, implementation work, codebase, analysis decisions, screenshots, and final submission responsibility remain my own. AI assistance was used as a writing and review aid, not as a substitute for understanding the methodology or building the system.
